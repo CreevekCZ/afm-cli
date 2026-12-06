@@ -5,6 +5,9 @@
 
 import Foundation
 import Testing
+#if SWIFT_PACKAGE
+@testable import afm_cli
+#endif
 
 // MARK: - Argument parsing: --schema / --json-schema
 
@@ -168,6 +171,7 @@ struct JSONSchemaConverterTests {
     func convertObjectWithRequiredProperties() throws {
         let schema: [String: Any] = [
             "type": "object",
+            "additionalProperties": false,
             "properties": [
                 "name": ["type": "string"],
                 "score": ["type": "number"]
@@ -183,6 +187,7 @@ struct JSONSchemaConverterTests {
     func convertObjectWithTitle() throws {
         let schema: [String: Any] = [
             "type": "object",
+            "additionalProperties": false,
             "title": "Person",
             "properties": [
                 "firstName": ["type": "string", "description": "First name"],
@@ -221,10 +226,12 @@ struct JSONSchemaConverterTests {
     func convertNestedObject() throws {
         let schema: [String: Any] = [
             "type": "object",
+            "additionalProperties": false,
             "properties": [
                 "title": ["type": "string"],
                 "author": [
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": ["name": ["type": "string"]],
                     "required": ["name"]
                 ]
@@ -239,6 +246,7 @@ struct JSONSchemaConverterTests {
     func convertObjectMixedRequired() throws {
         let schema: [String: Any] = [
             "type": "object",
+            "additionalProperties": false,
             "properties": [
                 "required_field": ["type": "string"],
                 "optional_field": ["type": "integer"]
@@ -249,9 +257,9 @@ struct JSONSchemaConverterTests {
         try JSONSchemaConverter.validateForGenerationSchema(result)
     }
 
-    @Test("Convert object with no properties")
+    @Test("Convert closed object with no properties")
     func convertEmptyObject() throws {
-        let schema: [String: Any] = ["type": "object"]
+        let schema: [String: Any] = ["type": "object", "additionalProperties": false]
         let result = try JSONSchemaConverter.convert(schema)
         try JSONSchemaConverter.validateForGenerationSchema(result)
     }

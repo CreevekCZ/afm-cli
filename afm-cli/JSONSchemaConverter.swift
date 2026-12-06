@@ -6,6 +6,9 @@
 //
 
 import Foundation
+import JSONSchema
+import OrderedJSON
+import OrderedCollections
 #if canImport(AppleFoundationModels)
     import AppleFoundationModels
 #elseif canImport(FoundationModels)
@@ -89,16 +92,43 @@ import Foundation
     enum JSONSchemaConverter {
         /// Recursively converts a JSON Schema dictionary to a DynamicGenerationSchema.
         static func convert(_ schema: [String: Any]) throws -> DynamicGenerationSchema {
-            guard let typeValue = schema["type"] as? String else {
+            let data = try JSONSerialization.data(withJSONObject: schema, options: [.sortedKeys])
+            return try convertRaw(JSONValue.parse(data), name: "Output")
+        }
+
+        static func projection(_ document: SchemaDocument) -> GenerationSchema? {
+            guard let root = try? convertRaw(document.root, name: "Output") else { return nil }
+            return try? GenerationSchema(root: root, dependencies: [])
+        }
+
+        private static func convertRaw(_ raw: JSONValue, name: String) throws -> DynamicGenerationSchema {
+            guard let schema = raw.object else { throw JSONSchemaError.missingTypeField }
+            // Composition and open-ended shapes use validated plain-JSON generation.
+            // Never drop a child to manufacture a narrower, incomplete object schema.
+            let structural = ["$ref", "$dynamicRef", "allOf", "anyOf", "oneOf", "if", "then", "else", "dependentSchemas",
+                              "dependentRequired", "patternProperties", "propertyNames", "unevaluatedProperties", "prefixItems"]
+            guard structural.allSatisfy({ schema[$0] == nil }) else { throw JSONSchemaError.missingTypeField }
+            guard let typeValue = schema["type"]?.string else {
                 throw JSONSchemaError.missingTypeField
             }
 
             switch typeValue {
             case "string":
+                if let values = schema["enum"]?.array {
+                    let choices = values.compactMap(\.string)
+                    guard !choices.isEmpty, choices.count == values.count else { throw JSONSchemaError.unsupportedType("mixed enum") }
+                    return DynamicGenerationSchema(type: String.self, guides: [.anyOf(choices)])
+                }
+                if let constant = schema["const"]?.string {
+                    return DynamicGenerationSchema(type: String.self, guides: [.constant(constant)])
+                }
                 return DynamicGenerationSchema(type: String.self)
 
             case "integer":
-                return DynamicGenerationSchema(type: Int.self)
+                var guides: [GenerationGuide<Int>] = []
+                if let bound = schema["minimum"]?.integer { guides.append(.minimum(bound)) }
+                if let bound = schema["maximum"]?.integer { guides.append(.maximum(bound)) }
+                return DynamicGenerationSchema(type: Int.self, guides: guides)
 
             case "number":
                 return DynamicGenerationSchema(type: Double.self)
@@ -107,12 +137,12 @@ import Foundation
                 return DynamicGenerationSchema(type: Bool.self)
 
             case "array":
-                guard let itemsDict = schema["items"] as? [String: Any] else {
+                guard let itemsDict = schema["items"] else {
                     throw JSONSchemaError.missingItems
                 }
-                let itemSchema = try convert(itemsDict)
-                let minElements = schema["minItems"] as? Int
-                let maxElements = schema["maxItems"] as? Int
+                let itemSchema = try convertRaw(itemsDict, name: name + "_Item")
+                let minElements = schema["minItems"]?.integer
+                let maxElements = schema["maxItems"]?.integer
                 return DynamicGenerationSchema(
                     arrayOf: itemSchema,
                     minimumElements: minElements,
@@ -120,37 +150,35 @@ import Foundation
                 )
 
             case "object":
-                let title = schema["title"] as? String ?? "Output"
-                let propertiesDict = schema["properties"] as? [String: Any] ?? [:]
-                let requiredList = schema["required"] as? [String] ?? []
-
-                let properties: [DynamicGenerationSchema.Property] = propertiesDict.compactMap { key, value in
-                    guard let subDict = value as? [String: Any] else {
-                        CLIUtilities.eprint("Warning: Skipping property '\(key)' — schema value is not a JSON object.")
-                        return nil
-                    }
-                    guard let subSchema = try? convert(subDict) else {
-                        CLIUtilities.eprint("Warning: Skipping property '\(key)' — could not convert its schema.")
-                        return nil
-                    }
-                    let description = subDict["description"] as? String ?? ""
-                    let isOptional = !requiredList.contains(key)
-                    return DynamicGenerationSchema.Property(
-                        name: key,
-                        description: description,
-                        schema: subSchema,
-                        isOptional: isOptional
-                    )
-                }
-
-                return DynamicGenerationSchema(name: title, properties: properties)
+                return try convertObject(schema, name: name)
 
             default:
                 throw JSONSchemaError.unsupportedType(typeValue)
             }
         }
 
-        /// Validates that the schema is accepted by GenerationSchema (used by tests and call sites).
+        private static func convertObject(_ schema: OrderedDictionary<String, JSONValue>, name: String) throws -> DynamicGenerationSchema {
+            let declared = schema["properties"]?.object ?? [:]
+            let required = schema["required"]?.array?.compactMap(\.string) ?? []
+            // Apple closes every object. Project only when the source already
+            // excludes arbitrary keys, including via an absolute property cap.
+            guard required.allSatisfy({ schema["properties"]?.member(named: $0) != nil }),
+                  schema["additionalProperties"]?.boolean == false ||
+                  (schema["maxProperties"]?.integer ?? Int.max) <= required.count
+            else { throw JSONSchemaError.unsupportedType("open object") }
+            let properties = try declared.enumerated().map { index, property in
+                let (key, value) = property
+                return DynamicGenerationSchema.Property(
+                    name: key,
+                    description: SchemaSyntax.modelDescription(for: value),
+                    schema: try convertRaw(value, name: name + "_\(index)"),
+                    isOptional: !required.contains { $0.unicodeScalars.elementsEqual(key.unicodeScalars) }
+                )
+            }
+            let description = schema["description"]?.string.map(SchemaSyntax.shortDescription)
+            return DynamicGenerationSchema(name: name, description: description, properties: properties)
+        }
+
         static func validateForGenerationSchema(_ schema: DynamicGenerationSchema) throws {
             _ = try GenerationSchema(root: schema, dependencies: [])
         }

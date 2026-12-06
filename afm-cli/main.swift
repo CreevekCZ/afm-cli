@@ -10,7 +10,7 @@ import Foundation
 
 // MARK: - Entry Point
 
-func main() -> Int32 {
+func main() async -> Int32 {
     var args = CommandLine.arguments
     // Drop executable path
     args.removeFirst()
@@ -24,7 +24,7 @@ func main() -> Int32 {
         }
         // Stdin is piped — hand off to generate command which reads from stdin
         let command = GenerateCommand()
-        return command.execute(ParsedCommand(command: .generate))
+        return await command.execute(ParsedCommand(command: .generate))
     }
 
     let parsed = ArgumentParser.parse(args) ?? ParsedCommand(command: .help)
@@ -50,7 +50,9 @@ func main() -> Int32 {
         command = GenerateCommand()
     }
 
-    return command.execute(parsed)
+    return await command.execute(parsed)
 }
 
-CLIUtilities.exitWith(main())
+#if !TESTING
+CLIUtilities.exitWith(await main())
+#endif

@@ -7,11 +7,14 @@
 
 import Foundation
 import Testing
+#if SWIFT_PACKAGE
+@testable import afm_cli
+#endif
 
 struct CLIConfigTests {
     @Test("Program version is set")
     func testProgramVersion() {
-        #expect(CLIConfig.programVersion == "0.2.0")
+        #expect(CLIConfig.programVersion == "0.3.0")
     }
 
     @Test("Program name is set")

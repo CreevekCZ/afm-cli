@@ -7,6 +7,9 @@
 
 import Foundation
 import Testing
+#if SWIFT_PACKAGE
+@testable import afm_cli
+#endif
 
 struct HelpCommandTests {
     @Test("Help command returns zero exit code")

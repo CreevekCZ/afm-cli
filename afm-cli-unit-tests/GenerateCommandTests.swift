@@ -7,6 +7,9 @@
 
 import Foundation
 import Testing
+#if SWIFT_PACKAGE
+@testable import afm_cli
+#endif
 
 struct GenerateCommandTests {
     // Create a testable version of GenerateCommand for testing private methods

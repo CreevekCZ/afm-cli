@@ -5,6 +5,11 @@
 	};
 	objectVersion = 77;
 	objects = {
+		A10000000000000000000001 = {isa = XCLocalSwiftPackageReference; relativePath = "Vendor/swift-json-schema"; };
+		A10000000000000000000002 = {isa = XCSwiftPackageProductDependency; package = A10000000000000000000001; productName = JSONSchema; };
+		A10000000000000000000003 = {isa = XCSwiftPackageProductDependency; package = A10000000000000000000001; productName = JSONSchema; };
+		A10000000000000000000004 = {isa = PBXBuildFile; productRef = A10000000000000000000002; };
+		A10000000000000000000005 = {isa = PBXBuildFile; productRef = A10000000000000000000003; };
 
 /* Begin PBXCopyFilesBuildPhase section */
 		108BC0392EC7D619007027BD /* CopyFiles */ = {
@@ -41,6 +46,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000000000000000000004,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -48,6 +54,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000000000000000000005,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -93,6 +100,7 @@
 			);
 			name = "afm-cli";
 			packageProductDependencies = (
+				A10000000000000000000002,
 			);
 			productName = "afm-cli";
 			productReference = 108BC03B2EC7D619007027BD /* afm-cli */;
@@ -116,6 +124,7 @@
 			);
 			name = "afm-cli-unit-tests";
 			packageProductDependencies = (
+				A10000000000000000000003,
 			);
 			productName = "afm-cli-unit-tests";
 			productReference = 108BC0602EC8E3CA007027BD /* afm-cli-unit-tests.xctest */;
@@ -147,6 +156,7 @@
 				Base,
 			);
 			mainGroup = 108BC0322EC7D619007027BD;
+			packageReferences = (A10000000000000000000001);
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 108BC03C2EC7D619007027BD /* Products */;

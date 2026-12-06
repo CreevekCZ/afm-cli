@@ -13,16 +13,26 @@ import Foundation
 #endif
 
 struct GenerateCommand: Command {
-    func execute(_ parsed: ParsedCommand) -> Int32 {
+    func execute(_ parsed: ParsedCommand) async -> Int32 {
         #if canImport(AppleFoundationModels) || canImport(FoundationModels)
-            return executeWithFramework(parsed)
+            return await executeWithFramework(parsed)
         #else
             return executeWithoutFramework(parsed)
         #endif
     }
 
     #if canImport(AppleFoundationModels) || canImport(FoundationModels)
-        private func executeWithFramework(_ parsed: ParsedCommand) -> Int32 {
+        private struct PreparedSchema: Sendable {
+            let document: SchemaDocument?
+            let projection: GenerationSchema?
+        }
+
+        private func executeWithFramework(_ parsed: ParsedCommand) async -> Int32 {
+            let options: GenerationOptions
+            do { options = try GenerationOptions(parsed) } catch {
+                CLIUtilities.eprint("Error: \(error.localizedDescription)")
+                return 1
+            }
             // Check system requirements
             guard SystemChecker.checkAllRequirements() else {
                 return 1
@@ -43,123 +53,82 @@ struct GenerateCommand: Command {
             let systemPrompt = extractSystemPrompt(from: parsed)
 
             // Handle conversation save/load
-            let conversationFile = parsed.options["conversation"] ?? parsed.options["c"]
-            var conversation: Conversation?
-
-            if let conversationFile = conversationFile {
-                // Try to load existing conversation
-                if let loadedConversation = ConversationManager.loadConversation(from: conversationFile) {
-                    conversation = loadedConversation
-                } else {
-                    // If file doesn't exist or is invalid, create new conversation
-                    // (loadConversation returns nil for non-existent files, which is fine)
-                    conversation = Conversation()
-                }
-            }
+            let (conversation, savePath) = conversationForGeneration(at: parsed.options["conversation"] ?? parsed.options["c"])
 
             // Build final prompt (with conversation history if available)
-            var basePrompt: String
+            let basePrompt: String
             if let conversation = conversation {
                 basePrompt = ConversationManager.buildPromptFromConversation(conversation, newPrompt: userPrompt)
             } else {
                 basePrompt = userPrompt
             }
 
-            // Store conversation file path for later use
-            let conversationFilePath = conversationFile
-
-            // Use a semaphore to wait for async completion
-            let semaphore = DispatchSemaphore(value: 0)
-            var exitCode: Int32 = 0
-            let schemaString = extractSchemaString(from: parsed)
-
-            Task {
-                do {
-                    let outputText = try await respondHandlingOverflow(
-                        basePrompt: basePrompt,
-                        systemPrompt: systemPrompt,
-                        schemaString: schemaString,
-                        conversation: conversation,
-                        userPrompt: userPrompt
-                    )
-
-                    // Save conversation if conversation file is specified
-                    if let conversationFilePath = conversationFilePath, var conversation = conversation {
-                        // Add user message
-                        ConversationManager.addMessage(
-                            ConversationMessage(role: "user", content: userPrompt),
-                            to: &conversation
-                        )
-                        // Add assistant response
-                        ConversationManager.addMessage(
-                            ConversationMessage(role: "assistant", content: outputText),
-                            to: &conversation
-                        )
-                        // Save conversation
-                        if ConversationManager.saveConversation(conversation, to: conversationFilePath) {
-                            // Optionally print confirmation (but don't clutter output)
-                        }
-                    }
-
-                    print(outputText)
-
-                    exitCode = 0
-                } catch {
-                    handleError(error)
-                    exitCode = 1
-                }
-
-                semaphore.signal()
-            }
-
-            // Wait for the async task to complete
-            semaphore.wait()
-            return exitCode
-        }
-
-        // MARK: - Response Helpers
-
-        /// Performs a model respond call, with automatic retry on context window overflow.
-        /// When the conversation history causes the prompt to exceed the 4096-token context window,
-        /// the oldest messages are dropped and the request is retried with only the most recent
-        /// exchanges. If no conversation history is present, the error is rethrown.
-        private func respondHandlingOverflow(
-            basePrompt: String,
-            systemPrompt: String?,
-            schemaString: String?,
-            conversation: Conversation?,
-            userPrompt: String
-        ) async throws -> String {
-            let session = LanguageModelSession(instructions: systemPrompt)
             do {
-                return try await performRespond(to: basePrompt, session: session, schemaString: schemaString)
-            } catch let genError as LanguageModelSession.GenerationError {
-                guard case .exceededContextWindowSize = genError else { throw genError }
-
-                // Without conversation history there is nothing to truncate — rethrow
-                guard let conversation = conversation else { throw genError }
-
-                CLIUtilities.eprint("Warning: Context window exceeded. Retrying with recent conversation history only...")
-                let (truncatedPrompt, _) = ConversationManager.buildTruncatedPromptFromConversation(
-                    conversation, newPrompt: userPrompt
-                )
-                let newSession = LanguageModelSession(instructions: systemPrompt)
-                return try await performRespond(to: truncatedPrompt, session: newSession, schemaString: schemaString)
+                let schemaInput = extractSchemaString(from: parsed)
+                let prepared = try await GenerationDeadline.run(seconds: 10) {
+                    let document = try schemaInput.map(SchemaDocument.load)
+                    return PreparedSchema(document: document, projection: document.flatMap(JSONSchemaConverter.projection))
+                }
+                let document = prepared.document
+                let projection = prepared.projection
+                let instructions = modelInstructions(systemPrompt, plainJSON: document != nil && projection == nil)
+                let overflowPrompt = conversation.map {
+                    ConversationManager.buildTruncatedPromptFromConversation($0, newPrompt: userPrompt).0
+                }
+                let engine = GenerationEngine(timeout: options.timeout, schema: document,
+                                              onOverflowRetry: {
+                    CLIUtilities.eprint("Warning: Context window exceeded. Retrying with recent conversation history only...")
+                },
+                                              backend: { prompt in
+                    let session = LanguageModelSession(instructions: instructions)
+                    do {
+                        if let projection {
+                            return try await session.respond(to: prompt, schema: projection).content.jsonString
+                        }
+                        return try await session.respond(to: prompt).content
+                    } catch let error as LanguageModelSession.GenerationError {
+                        if case .exceededContextWindowSize = error { throw GenerationFailure.contextOverflow }
+                        throw error
+                    }
+                })
+                let output = try await engine.generate(prompt: basePrompt, overflowPrompt: overflowPrompt)
+                // Only the coordinator commits. Timed-out or late model tasks never reach here.
+                return commit(output: output, prompt: userPrompt, conversation: conversation, path: savePath)
+            } catch {
+                handleError(error)
+                return (error as? GenerationFailure) == .timeout ? 124 : 1
             }
         }
 
-        /// Executes a single model respond call, choosing between plain-text and structured-output paths.
-        private func performRespond(to prompt: String, session: LanguageModelSession, schemaString: String?) async throws -> String {
-            if let schemaString = schemaString {
-                let schemaDict = try SchemaResolver.resolve(from: schemaString)
-                let dynamicSchema = try JSONSchemaConverter.convert(schemaDict)
-                let generationSchema = try GenerationSchema(root: dynamicSchema, dependencies: [])
-                let response = try await session.respond(to: prompt, schema: generationSchema)
-                return serializeDynamicOutput(response.content)
-            } else {
-                let response = try await session.respond(to: prompt)
-                return response.content
+        private func modelInstructions(_ systemPrompt: String?, plainJSON: Bool) -> String? {
+            guard plainJSON else { return systemPrompt }
+            let json = """
+            Always respond with one valid JSON value and no markdown. Follow the provided JSON Schema first.
+            Keep fields concise within their string-length limits. A string field requesting prose should
+            contain simple text, not a serialized JSON object.
+            """
+            return [systemPrompt, json].compactMap { $0 }.joined(separator: "\n\n")
+        }
+
+        private func conversationForGeneration(at path: String?) -> (Conversation?, String?) {
+            guard let path else { return (nil, nil) }
+            if let loaded = ConversationManager.loadConversation(from: path) { return (loaded, path) }
+            let files = FileManager.default
+            if files.fileExists(atPath: path) || (try? files.destinationOfSymbolicLink(atPath: path)) != nil {
+                CLIUtilities.eprint("Warning: Existing conversation was left unchanged.")
+                return (nil, nil)
             }
+            return (Conversation(), path)
+        }
+
+        private func commit(output: String, prompt: String, conversation: Conversation?, path: String?) -> Int32 {
+            if let path, var updated = conversation {
+                ConversationManager.addMessage(ConversationMessage(role: "user", content: prompt), to: &updated)
+                ConversationManager.addMessage(ConversationMessage(role: "assistant", content: output), to: &updated)
+                _ = ConversationManager.saveConversation(updated, to: path)
+            }
+            print(output)
+            return 0
         }
 
         private func extractPrompt(from parsed: ParsedCommand) -> String? {
@@ -327,35 +296,7 @@ struct GenerateCommand: Command {
                 return
             }
 
-            let errorDescription = error.localizedDescription
-            let nsError = error as NSError
-
-            // Check for common error scenarios
-            if errorDescription.contains("not available") ||
-                errorDescription.contains("unavailable") ||
-                errorDescription.contains("not supported")
-            {
-                CLIUtilities.eprint("Error: Apple Intelligence is not available on this system.")
-                CLIUtilities.eprint("This may be because:")
-                CLIUtilities.eprint("  - Apple Intelligence is not enabled in System Settings")
-                CLIUtilities.eprint("  - The required models are not downloaded")
-                CLIUtilities.eprint("  - Your Mac does not meet the hardware requirements")
-            } else if nsError.domain == "com.apple.foundationmodels" ||
-                errorDescription.contains("foundation model")
-            {
-                CLIUtilities.eprint("Error: Unable to access Apple Intelligence foundation model.")
-                CLIUtilities.eprint("Details: \(errorDescription)")
-                CLIUtilities.eprint("")
-                CLIUtilities.eprint("Please ensure:")
-                CLIUtilities.eprint("  - macOS 26.0 (Tahoe) or later is installed")
-                CLIUtilities.eprint("  - Apple Intelligence is enabled in System Settings > Apple Intelligence")
-                CLIUtilities.eprint("  - You have an Apple Silicon Mac (M1/M2/M3/M4)")
-            } else {
-                CLIUtilities.eprint("Error generating response: \(errorDescription)")
-                if nsError.code != 0 {
-                    CLIUtilities.eprint("Error code: \(nsError.code), Domain: \(nsError.domain)")
-                }
-            }
+            CLIUtilities.eprint("Error generating response: \(error.localizedDescription)")
         }
     #endif
 

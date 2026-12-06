@@ -9,7 +9,7 @@ import Foundation
 
 enum CLIConfig {
     static let programName = (CommandLine.arguments.first as NSString?)?.lastPathComponent ?? "afm-cli"
-    static let programVersion = "0.2.0"
+    static let programVersion = "0.3.0"
 
     static var usage: String {
         """
@@ -27,11 +27,15 @@ enum CLIConfig {
           -c, --conversation PATH Save/load conversation to/from JSON file
           --schema PATH_OR_JSON  Provide a JSON Schema for structured output.
                                  Accepts a file path (e.g. schema.json) or
-                                 an inline JSON string. Output will be
-                                 pretty-printed JSON matching the schema.
-                                 Supported types: string, integer, number,
-                                 boolean, object, array.
+                                 inline JSON (Draft 2020-12, common Draft 7
+                                 schemas accepted). Emits exactly
+                                 one validated JSON value or fails with empty stdout.
+                                 Local references only; no network retrieval.
+                                 Includes post-validation and up to two repairs.
           --json-schema PATH_OR_JSON  Alias for --schema
+          --timeout SECONDS      Deadline per attempt (1–3600; default 60).
+                                 At most 3 calls total, including overflow retries.
+                                 Timeout exits 124; other failures exit 1.
 
         File Input Limitations (--file option):
           - Maximum file size: 1 MB

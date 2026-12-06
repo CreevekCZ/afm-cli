@@ -22,7 +22,7 @@ enum ConversationManager {
             return try decoder.decode(Conversation.self, from: data)
         } catch {
             CLIUtilities.eprint("Error: Cannot load conversation from \(filePath): \(error.localizedDescription)")
-            CLIUtilities.eprint("Creating a new conversation instead.")
+            CLIUtilities.eprint("Continuing without previous conversation history.")
             return nil
         }
     }
@@ -34,7 +34,7 @@ enum ConversationManager {
             encoder.dateEncodingStrategy = .iso8601
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             let data = try encoder.encode(conversation)
-            try data.write(to: URL(fileURLWithPath: filePath))
+            try data.write(to: URL(fileURLWithPath: filePath).resolvingSymlinksInPath(), options: .atomic)
             return true
         } catch {
             CLIUtilities.eprint("Error: Cannot save conversation to \(filePath): \(error.localizedDescription)")

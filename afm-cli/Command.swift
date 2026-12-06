@@ -8,5 +8,5 @@
 import Foundation
 
 protocol Command {
-    func execute(_ parsed: ParsedCommand) -> Int32
+    func execute(_ parsed: ParsedCommand) async -> Int32
 }
