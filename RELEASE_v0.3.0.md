@@ -25,6 +25,8 @@ brew upgrade CreevekCZ/tap/afm-cli
 
 Requires macOS 26.0 or later, Apple Silicon, and Apple Intelligence enabled.
 
+The archive uses a Developer ID signature. Gatekeeper rejects the direct download as unnotarized. Use Homebrew to install or upgrade.
+
 ## 🔗 Links
 
 - [Documentation](https://github.com/CreevekCZ/afm-cli#readme)

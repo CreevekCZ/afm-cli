@@ -4,7 +4,7 @@
 
 - The local rehearsal archive is `afm-cli-v0.3.0-darwin-arm64.tar.gz`. Its SHA-256 is `7d7cde1283a636b23c63ca4aa7fd4c365a177fed39ed6333cfbc89e1c0b6b73a`. It carries an Apple Development signature and Gatekeeper rejects it.
 - The signed candidate is `build/distribution-v0.3.0-reviewed/afm-cli-v0.3.0-darwin-arm64.tar.gz`. SHA-256 `3b1aba52e0cf0ccec439c23a5799bbbd546ab57c920bfea3f71de594be20f781`. It was built from `026c8c7` and signed with a secure timestamp by **Developer ID Application: JAN KOŽNÁREK (47CWA3X24B)**. The documentation commit does not change archive inputs.
-- Notarization requires an authenticated `notarytool` Keychain profile for the personal team. Verify Gatekeeper after Apple accepts the submission.
+- The Homebrew release uses the signed archive. Gatekeeper rejects the direct download as unnotarized. To add Gatekeeper acceptance, submit the same signed executable with an authenticated `notarytool` Keychain profile for the personal team.
 - The signed candidate passed live tests on macOS 27.3.1. Runtime verification on macOS 26 with Apple Intelligence remains open. The reporter’s exact long input remains unavailable.
 - The live [GitHub release](https://github.com/CreevekCZ/afm-cli/releases) and [Homebrew formula](https://github.com/CreevekCZ/homebrew-tap/blob/main/afm-cli.rb) are still on v0.2.0.
 
@@ -27,7 +27,7 @@ make test-schema AFM="$executable"
 
 ## Public archive
 
-Use the current `xcode-select` toolchain. Export `AFM_SIGN_IDENTITY` with the full name or hash of the approved Developer ID Application identity. Set `AFM_NOTARY_PROFILE` to the name of an existing `notarytool` Keychain profile. Use a new release output directory so the signed archive and its checksum can be retained.
+Use the current `xcode-select` toolchain. Export `AFM_SIGN_IDENTITY` with the full name or hash of the approved Developer ID Application identity. For notarization, set `AFM_NOTARY_PROFILE` to the name of an existing `notarytool` Keychain profile. Use a new release output directory so the signed archive and its checksum can be retained.
 
 ```bash
 AFM_DISTRIBUTION=1 bash scripts/package-release.sh 0.3.0 "$release_output"
