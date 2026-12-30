@@ -31,9 +31,7 @@ enum SchemaSyntax {
         guard let object = schema.object else { return }
         for (keyword, value) in object {
             if atRoot && keyword == "$schema" { continue }
-            guard draft7Keywords.contains(keyword),
-                  !(keyword == "items" && value.array != nil),
-                  !(keyword == "$id" && value.string?.contains("#") == true)
+            guard draft7Keywords.contains(keyword), !(keyword == "items" && value.array != nil)
             else {
                 throw GenerationFailure.schema("Draft 7 keyword or form '\(keyword)' requires migration to Draft 2020-12.")
             }

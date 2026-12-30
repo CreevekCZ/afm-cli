@@ -110,6 +110,22 @@ struct SchemaContractTests {
         #expect(throws: GenerationFailure.self) { try document.validatedOutput("41") }
     }
 
+    @Test func emptyIdentifierFragmentsAreEquivalent() throws {
+        for reference in ["https://example.test/answer", "https://example.test/answer#", "https://example.test/answer#value"] {
+            let input = ##"{"$id":"https://example.test/root#","$defs":{"answer":{"$id":"answer#","$anchor":"value","const":42}},"$ref":"\##(reference)"}"##
+            let document = try SchemaDocument.load(input)
+            #expect(try document.validatedOutput("42") == "42")
+            #expect(throws: GenerationFailure.self) { try document.validatedOutput("41") }
+        }
+
+        let legacy = ##"{"$schema":"http://json-schema.org/draft-07/schema#","$id":"https://example.test/legacy#","type":"string"}"##
+        #expect(try SchemaDocument.load(legacy).validatedOutput(#""yes""#) == #""yes""#)
+        for invalid in [##"{"$id":"https://example.test/root#named","type":"string"}"##,
+                        ##"{"$schema":"http://json-schema.org/draft-07/schema#","$id":"https://example.test/root#named","type":"string"}"##] {
+            #expect(throws: GenerationFailure.self) { try SchemaDocument.load(invalid) }
+        }
+    }
+
     @Test func localReferences() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

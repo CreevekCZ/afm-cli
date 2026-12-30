@@ -32,16 +32,18 @@ extension Keywords {
         return baseURI
       }
 
+      let absoluteURL = newURL.absoluteURL
+      let identifier = absoluteURL.fragment?.isEmpty == true ? (absoluteURL.withoutFragment ?? absoluteURL) : absoluteURL
       let documentURL = context.uri.withoutFragment ?? context.uri
       context.context.registerIdentifier(
-        newURL.absoluteURL,
+        identifier,
         location: .init(
           document: documentURL,
           pointer: context.location.dropLast()
         )
       )
 
-      return newURL.absoluteURL
+      return identifier
     }
   }
 

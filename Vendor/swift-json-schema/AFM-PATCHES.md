@@ -26,6 +26,7 @@ Adjacent applicator and contains-count assertions consume only local annotations
 Unevaluated keywords also see matching referenced and composed subschemas.
 Reference resolution distinguishes resource-relative JSON Pointers from
 document-relative anchor locations, and retains dynamic scope for bundled
-meta-schemas and first-time external targets.
+meta-schemas and first-time external targets. Identifiers with an empty
+fragment are registered under the same URI as fragmentless identifiers.
 
 Qualification: `swift test --package-path Vendor/swift-json-schema` and root `swift test`.

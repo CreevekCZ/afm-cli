@@ -236,7 +236,10 @@ private final class SchemaGraph {
 
     func scan(_ value: JSONValue, base: URL) throws {
         guard let object = value.object else { return }
-        let scope = try object["$id"]?.string.map { try resolve($0, base: base) } ?? base
+        let scope = try object["$id"]?.string.map {
+            let identifier = try resolve($0, base: base)
+            return identifier.fragment?.isEmpty == true ? try withoutFragment(identifier) : identifier
+        } ?? base
         if object["$id"] != nil {
             if let builtin = builtins[scope.absoluteString], builtin != value {
                 throw GenerationFailure.schema("Schema identifier is reserved for a bundled meta-schema: \(scope)")

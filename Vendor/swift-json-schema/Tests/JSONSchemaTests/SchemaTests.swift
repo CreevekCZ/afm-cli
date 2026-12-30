@@ -86,6 +86,19 @@ struct SchemaTests {
     #expect(schema.validate(invalidInstance).isValid == false)
   }
 
+  @Test(arguments: ["https://example.test/answer", "https://example.test/answer#"])
+  func referenceToIdentifierWithEmptyFragment(reference: String) throws {
+    let rawSchema: JSONValue = [
+      "$defs": ["answer": ["$id": "https://example.test/answer#", "const": 42]],
+      "$ref": .string(reference),
+    ]
+    let schema = try Schema(rawSchema: rawSchema, context: .init(dialect: .draft2020_12))
+    #expect(schema.validate(42).isValid)
+    let rejected = schema.validate(41)
+    #expect(rejected.isEvaluationComplete)
+    #expect(!rejected.isValid)
+  }
+
   @Test func validationResult() throws {
     let rawSchema: JSONValue = [
       "type": "object",
