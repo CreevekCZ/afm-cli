@@ -5,7 +5,8 @@ A Swift command-line interface tool for interacting with macOS Apple Intelligenc
 ## Features
 
 - **Generate text** using Apple Intelligence foundation models
-- **Structured JSON output** via `--schema` flag using `DynamicGenerationSchema`
+- **Structured JSON output** validated against JSON Schema Draft 2020-12 via `--schema`
+- **Generation deadlines** with `--timeout` and exit status 124 on timeout
 - **Multiple input methods**: command-line arguments, files, or stdin (pipe)
 - **File validation** to ensure compatible input
 - **System prompt** support for controlling response style and format
@@ -45,8 +46,10 @@ This will:
 To update to the latest version:
 
 ```bash
-brew upgrade afm-cli
+brew upgrade CreevekCZ/tap/afm-cli
 ```
+
+See the [v0.3.0 release notes](RELEASE_v0.3.0.md) for changes to structured output and compatibility with older schemas.
 
 ### From Source
 
@@ -115,24 +118,15 @@ Use `--schema` (or `--json-schema`) to request JSON Schema **Draft 2020-12** out
 
 Supports all JSON types, boolean schemas, composition, conditional validation, and recursive references. Output is exactly one JSON value, or the command fails with empty stdout. This guarantees validation of emitted output, not that the model can satisfy every schema. `format` uses the standard annotation-only default; `default` and content annotations do not mutate or validate the instance.
 
-`--timeout SECONDS` defaults to **60 seconds per attempt** (1–3600). Invalid JSON or constraint violations can trigger two correction attempts. Context-overflow recovery shares the same **three-call total budget**: up to approximately 180 seconds of model time at the default. Timeout or refusal stops immediately. Timeout exits **124**; other failures exit **1**. Only the final valid response is saved to conversation history. Input text is never truncated to satisfy a string constraint.
+Invalid JSON or constraint violations can trigger up to two correction attempts. Only the final valid response is saved to conversation history. String limits such as `maxLength` count Unicode code points and apply to the generated response.
 
 Schema preflight has a separate 10-second deadline. Draft 2020-12 is the default when `$schema` is absent. Common Draft 7 schemas using shared object, string, numeric, homogeneous-array and composition keywords are accepted. Draft 7 references, tuple-form `items`, `additionalItems`, and `dependencies` require migration to Draft 2020-12. Schema files can be symlinks to regular files and use UTF-8, UTF-16, or UTF-32, with or without a byte-order mark.
 
-References resolve against the supplied schema path or the current directory for inline input. Bundled standard meta-schemas, embedded resources, local files, `$id`, and anchors work offline. JSON Pointer references must identify schema positions. Unresolved HTTP(S) resources fail without network access. Limits are 1 MiB per schema file, 64 files/8 MiB total, 1 MiB of model response, and 256 nested validation evaluations. Exceeding a limit fails the operation.
+References resolve against the supplied schema path or the current directory for inline input. Bundled standard meta-schemas, embedded resources, local files, `$id`, and anchors work offline. An empty fragment on `$id` resolves the same way as an identifier without a fragment. JSON Pointer references must identify schema positions. Unresolved HTTP(S) resources fail without network access. Limits are 1 MiB per schema file, 64 files/8 MiB total, 1 MiB of model response, and 256 nested validation evaluations. Exceeding a limit fails the operation.
 
 The validator is a patched, vendored v0.14.0 of `swift-json-schema`; provenance and local changes are in `Vendor/swift-json-schema/AFM-PATCHES.md`. Meta-schemas are embedded in the executable, so a relocated/Homebrew binary does not depend on the build directory or a resource bundle.
 
-Unicode string lengths count code points, and property names use exact Unicode comparison.
-One validator representation limit remains explicit: objects containing two distinct but
-canonically equivalent keys (for example `é` and `e\u0301` together) are rejected, never merged silently.
-
-The deadline mitigates issue #3’s reported hang. The reporter’s exact long input is still needed to establish its original cause; a watchdog timeout is not treated as a successful hang regression.
-
-Developer checks: `swift test`, `swift test --package-path Vendor/swift-json-schema`,
-`bash scripts/check-deadline.sh`, and `swiftlint lint --strict --config swiftlint.yml`.
-Build an archive with `bash scripts/package-release.sh VERSION OUTPUT_DIRECTORY`.
-Use `auto` to name it after the compiled version. Packaging checks the version and architecture, includes license notices, and refuses to overwrite an archive. It creates a hardened, ad hoc-signed binary for local use by default. For a public archive, set `AFM_DISTRIBUTION=1` and `AFM_SIGN_IDENTITY` to a Developer ID Application identity. This mode checks the identity and requires a secure timestamp. The signed executable still needs notarization before distribution.
+Property names use exact Unicode comparison. The validator rejects objects with two distinct, canonically equivalent keys, such as `é` and `e\u0301` in the same object.
 
 ```bash
 # Inline JSON schema
@@ -178,6 +172,16 @@ The command writes one JSON value. Key order and whitespace can vary.
 **Options:**
 - `--schema PATH_OR_JSON` — File path or inline JSON schema string
 - `--json-schema PATH_OR_JSON` — Alias for `--schema`
+
+### Generation Timeout
+
+Use `--timeout SECONDS` to set the deadline for each attempt. The default is **60 seconds**, with a range of 1–3600 seconds. Schema corrections and conversation overflow recovery share a maximum of three model calls.
+
+```bash
+afm-cli --timeout 15 --prompt "Explain Swift optionals in one sentence"
+```
+
+A timeout exits with status **124**, leaves stdout empty, and preserves conversation history.
 
 ### System Prompt (Pre-Prompt)
 
@@ -275,6 +279,18 @@ xcodebuild -project afm-cli.xcodeproj -scheme afm-cli -configuration Debug build
 # Release build
 xcodebuild -project afm-cli.xcodeproj -scheme afm-cli -configuration Release build
 ```
+
+### Tests and Packaging
+
+```bash
+swift test
+swift test --package-path Vendor/swift-json-schema
+bash scripts/check-deadline.sh
+swiftlint lint --strict --config swiftlint.yml
+bash scripts/package-release.sh auto OUTPUT_DIRECTORY
+```
+
+The archive includes the arm64 executable and dependency notices. See the [release runbook](docs/release-v0.3.0-runbook.md) for signing, notarization, and publishing.
 
 ## Error Handling
 
